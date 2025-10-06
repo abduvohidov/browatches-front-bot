@@ -38,7 +38,7 @@ WATCH_BRANDS = ["Rolex"]
 WATCH_MODELS_BY_BRAND = {
     "Rolex": [
         {
-            "name": "Rolex DayDate",
+            "name": "DayDate",
             "color": "Белый",
             "price": "220.000 uzs",
             "mechanism": "Батарейный механизм",
@@ -50,9 +50,10 @@ WATCH_MODELS_BY_BRAND = {
             "category": "Классические",
             "material": "Нержавеющая сталь 904L",
             "water_resistance": "Незащищенный",
+            "type": "копия (B)",
         },
         {
-            "name": "Rolex Oyster Perpetual",
+            "name": "Oyster Perpetual",
             "color": "Белый",
             "price": "220.000 uzs",
             "mechanism": "Батарейный механизм",
@@ -64,9 +65,10 @@ WATCH_MODELS_BY_BRAND = {
             "category": "Классические",
             "material": "Нержавеющая сталь 904L",
             "water_resistance": "Незащищенный",
+            "type": "копия (B)",
         },
         {
-            "name": "Rolex Oyster Perpetual",
+            "name": "Oyster Perpetual",
             "color": "Цифиный",
             "price": "220.000 uzs",
             "mechanism": "Батарейный механизм",
@@ -78,6 +80,7 @@ WATCH_MODELS_BY_BRAND = {
             "category": "Классические",
             "material": "Нержавеющая сталь 904L",
             "water_resistance": "Незащищенный",
+            "type": "копия (B)",
         }
     ]
 }
@@ -124,6 +127,7 @@ def add_to_cart(user_id: int, brand: str, model_index: int, quantity: int = 1):
         "price": model["price"],
         "photo": model["photo"],
         "color": model["color"],
+        "type": model.get("type", "Не указано"),
         "quantity": quantity
     })
 
@@ -142,6 +146,16 @@ def update_cart_quantity(user_id: int, brand: str, model_index: int, quantity: i
                 remove_from_cart(user_id, brand, model_index)
             else:
                 item["quantity"] = quantity
+            break
+
+def decrease_cart_quantity(user_id: int, brand: str, model_index: int):
+    """Уменьшить количество товара в корзине на 1"""
+    cart = get_user_cart(user_id)
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            if item["quantity"] > 1:
+                item["quantity"] -= 1
+            # Если количество равно 1, оставляем как есть (минимум 1)
             break
 
 def clear_cart(user_id: int):
@@ -358,6 +372,7 @@ async def show_cart(message: types.Message):
     for i, item in enumerate(cart["items"]):
         cart_text += f"<b>{i+1}. {item['brand']} {item['name']}</b>\n"
         cart_text += f"🎨 <b>Цвет:</b> {item['color']}\n"
+        cart_text += f"📋 <b>Тип:</b> {item.get('type', 'Не указано')}\n"
         cart_text += f"💰 Цена: {item['price']}\n"
         cart_text += f"📦 Количество: {item['quantity']}\n\n"
     
@@ -398,10 +413,31 @@ async def send_product_card(message: types.Message, brand: str, model_index: int
     model = WATCH_MODELS_BY_BRAND[brand][model_index]
     models = WATCH_MODELS_BY_BRAND[brand]
     
+    # Проверяем, есть ли товар в корзине
+    cart = get_user_cart(message.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            current_quantity = item["quantity"]
+            break
+    
     # Создаем inline клавиатуру с кнопками действий
-    keyboard_buttons = [
-        [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")]
-    ]
+    if current_quantity > 0:
+        # Если товар в корзине, показываем блок управления количеством
+        keyboard_buttons = [
+            [
+                InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+                InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+                InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+            ],
+            [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+            [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")]
+        ]
+    else:
+        # Если товара нет в корзине, показываем кнопку добавления
+        keyboard_buttons = [
+            [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")]
+        ]
     
     # Добавляем кнопки навигации только если товаров больше одного и включена навигация
     if show_navigation and len(models) > 1:
@@ -409,10 +445,6 @@ async def send_product_card(message: types.Message, brand: str, model_index: int
             InlineKeyboardButton(text="⬅️", callback_data=f"prev_detail_{brand}_{model_index}"), 
             InlineKeyboardButton(text="➡️", callback_data=f"next_detail_{brand}_{model_index}")
         ])
-    
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -423,6 +455,7 @@ async def send_product_card(message: types.Message, brand: str, model_index: int
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 
 📋 <b>Характеристики:</b>
 🏷️ <b>Бренд:</b> {model['brand']}
@@ -506,8 +539,8 @@ async def start_command(message: types.Message):
     # Создаем inline кнопки для подписки
     inline_keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="📢 Подписаться на канал", url="https://t.me/your_channel"),
-            InlineKeyboardButton(text="📸 Instagram", url="https://instagram.com/your_account")
+            InlineKeyboardButton(text="📢 Подписаться на канал", url="https://t.me/createstyleclub"),
+            InlineKeyboardButton(text="📸 Instagram", url="https://www.instagram.com/createstyle.club?igsh=czI5a3J6em16NWFt")
         ]
     ])
     
@@ -565,7 +598,7 @@ async def catalog_menu(message: types.Message):
     
     await send_or_edit_message(
         message,
-        "Выберите бренд для просмотра товаров:",
+        "⌚ Выберите бренд для просмотра товаров:",
         reply_markup=keyboard
     )
 
@@ -598,9 +631,7 @@ async def handle_brand_selection(message: types.Message):
                 InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_0")
             ])
         
-        keyboard_buttons.append([
-            InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-        ])
+        
         
         keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -611,6 +642,7 @@ async def handle_brand_selection(message: types.Message):
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 📝 <b>Описание:</b> {model['description']}
 
 📄 <b>Товар 1 из {len(models)}</b>
@@ -660,12 +692,28 @@ async def handle_add_to_cart(callback_query: CallbackQuery):
     model_index = int(parts[4])
     model = WATCH_MODELS_BY_BRAND[brand][model_index]
     
+    logging.info(f"Add to cart: brand={brand}, model_index={model_index}, callback_data={callback_query.data}")
+    
     # Добавляем товар в корзину
     add_to_cart(callback_query.from_user.id, brand, model_index, 1)
     
-    # Обновляем кнопку, показывая что товар добавлен
+    # Получаем текущее количество товара в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            current_quantity = item["quantity"]
+            break
+    
+    # Создаем блок управления количеством
     keyboard_buttons = [
-        [InlineKeyboardButton(text="✅ Добавлено в корзину", callback_data="noop")],
+        [
+            InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+            InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+            InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+        ],
+        [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+        [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
         [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
     ]
     
@@ -676,10 +724,6 @@ async def handle_add_to_cart(callback_query: CallbackQuery):
             InlineKeyboardButton(text="⬅️", callback_data=f"prev_product_{brand}_{model_index}"), 
             InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{model_index}")
         ])
-    
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -709,20 +753,20 @@ async def handle_back_to_catalog(callback_query: CallbackQuery):
     # Используем callback_query.message напрямую для редактирования
     try:
         await callback_query.message.edit_text(
-            "Выберите бренд для просмотра товаров:",
+            "⌚ Выберите бренд для просмотра товаров:",
             reply_markup=None
         )
         
         # Отправляем новое сообщение с клавиатурой
         await callback_query.message.answer(
-            "Выберите бренд для просмотра товаров:",
+            "⌚ Выберите бренд для просмотра товаров:",
             reply_markup=keyboard
         )
     except Exception as e:
         logging.warning(f"Не удалось отредактировать сообщение: {e}")
         # Если редактирование не удалось, отправляем новое сообщение
         await callback_query.message.answer(
-            "Выберите бренд для просмотра товаров:",
+            "⌚ Выберите бренд для просмотра товаров:",
             reply_markup=keyboard
         )
 
@@ -747,11 +791,33 @@ async def handle_product_navigation(callback_query: CallbackQuery):
     
     model = models[new_index]
     
+    # Проверяем, есть ли товар в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == new_index:
+            current_quantity = item["quantity"]
+            break
+    
     # Создаем клавиатуру для нового товара
-    keyboard_buttons = [
-        [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{new_index}")],
-        [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{new_index}")]
-    ]
+    if current_quantity > 0:
+        # Если товар в корзине, показываем блок управления количеством
+        keyboard_buttons = [
+            [
+                InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{new_index}"),
+                InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+                InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{new_index}")
+            ],
+            [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{new_index}")],
+            [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
+            [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{new_index}")]
+        ]
+    else:
+        # Если товара нет в корзине, показываем кнопку добавления
+        keyboard_buttons = [
+            [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{new_index}")],
+            [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{new_index}")]
+        ]
     
     # Добавляем кнопки навигации только если товаров больше одного
     if len(models) > 1:
@@ -760,9 +826,7 @@ async def handle_product_navigation(callback_query: CallbackQuery):
             InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{new_index}")
         ])
     
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
+    
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -773,6 +837,7 @@ async def handle_product_navigation(callback_query: CallbackQuery):
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 📝 <b>Описание:</b> {model['description']}
 
 📄 <b>Товар {new_index + 1} из {len(models)}</b>
@@ -864,9 +929,7 @@ async def handle_detail_navigation(callback_query: CallbackQuery):
             InlineKeyboardButton(text="➡️", callback_data=f"next_detail_{brand}_{new_index}")
         ])
     
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
+    
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -877,6 +940,7 @@ async def handle_detail_navigation(callback_query: CallbackQuery):
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 
 📋 <b>Характеристики:</b>
 🏷️ <b>Бренд:</b> {model['brand']}
@@ -951,11 +1015,33 @@ async def handle_product_detail(callback_query: CallbackQuery):
     model = WATCH_MODELS_BY_BRAND[brand][model_index]
     models = WATCH_MODELS_BY_BRAND[brand]
     
+    # Проверяем, есть ли товар в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            current_quantity = item["quantity"]
+            break
+    
     # Создаем клавиатуру для детального просмотра
-    keyboard_buttons = [
-        [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")],
-        [InlineKeyboardButton(text="📄 Свернуть", callback_data=f"product_brief_{brand}_{model_index}")]
-    ]
+    if current_quantity > 0:
+        # Если товар в корзине, показываем блок управления количеством
+        keyboard_buttons = [
+            [
+                InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+                InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+                InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+            ],
+            [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+            [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
+            [InlineKeyboardButton(text="📄 Свернуть", callback_data=f"product_brief_{brand}_{model_index}")]
+        ]
+    else:
+        # Если товара нет в корзине, показываем кнопку добавления
+        keyboard_buttons = [
+            [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")],
+            [InlineKeyboardButton(text="📄 Свернуть", callback_data=f"product_brief_{brand}_{model_index}")]
+        ]
     
     # Добавляем кнопки навигации только если товаров больше одного
     if len(models) > 1:
@@ -964,9 +1050,7 @@ async def handle_product_detail(callback_query: CallbackQuery):
             InlineKeyboardButton(text="➡️", callback_data=f"next_detail_{brand}_{model_index}")
         ])
     
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
+    
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -977,6 +1061,7 @@ async def handle_product_detail(callback_query: CallbackQuery):
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 
 📋 <b>Характеристики:</b>
 🏷️ <b>Бренд:</b> {model['brand']}
@@ -1051,11 +1136,33 @@ async def handle_product_brief(callback_query: CallbackQuery):
     model = WATCH_MODELS_BY_BRAND[brand][model_index]
     models = WATCH_MODELS_BY_BRAND[brand]
     
+    # Проверяем, есть ли товар в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            current_quantity = item["quantity"]
+            break
+    
     # Создаем клавиатуру для краткого просмотра
-    keyboard_buttons = [
-        [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")],
-        [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
-    ]
+    if current_quantity > 0:
+        # Если товар в корзине, показываем блок управления количеством
+        keyboard_buttons = [
+            [
+                InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+                InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+                InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+            ],
+            [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+            [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
+            [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
+        ]
+    else:
+        # Если товара нет в корзине, показываем кнопку добавления
+        keyboard_buttons = [
+            [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")],
+            [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
+        ]
     
     # Добавляем кнопки навигации только если товаров больше одного
     if len(models) > 1:
@@ -1064,9 +1171,7 @@ async def handle_product_brief(callback_query: CallbackQuery):
             InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{model_index}")
         ])
     
-    keyboard_buttons.append([
-        InlineKeyboardButton(text="⌚ Назад в каталог", callback_data="back_to_catalog")
-    ])
+    
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     
@@ -1077,6 +1182,7 @@ async def handle_product_brief(callback_query: CallbackQuery):
 💰 <b>Цена:</b> {model['price']}
 🎨 <b>Цвет:</b> {model['color']}
 ⚙️ <b>Механизм:</b> {model['mechanism']}
+📋 <b>Тип:</b> {model.get('type', 'Не указано')}
 📝 <b>Описание:</b> {model['description']}
 
 📄 <b>Товар {model_index + 1} из {len(models)}</b>
@@ -1172,6 +1278,7 @@ async def send_order_to_admin(user_id: int, order_data: dict):
             admin_message += f"   💰 Цена: {item['price']}\n"
             admin_message += f"   📦 Количество: {item['quantity']}\n"
             admin_message += f"   🎨 Цвет: {item['color']}\n"
+            admin_message += f"   📋 Тип: {item.get('type', 'Не указано')}\n"
             admin_message += f"   ⚙️ Механизм: {model['mechanism']}\n"
             admin_message += f"   🔧 Материал: {model['material']}\n"
             admin_message += f"   💧 Водозащита: {model['water_resistance']}\n"
@@ -1386,6 +1493,7 @@ async def handle_location(message: types.Message, state: FSMContext):
                 admin_message += f"{i}. <b>{item['brand']} {item['name']}</b>\n"
                 admin_message += f"   💰 Цена: {item['price']}\n"
                 admin_message += f"   📦 Количество: {item['quantity']}\n"
+                admin_message += f"   📋 Тип: {item.get('type', 'Не указано')}\n"
                 admin_message += f"   ⚙️ Механизм: {model['mechanism']}\n"
                 admin_message += f"   🔧 Материал: {model['material']}\n"
                 admin_message += f"   💧 Водозащита: {model['water_resistance']}\n"
@@ -1735,7 +1843,7 @@ async def handle_decrease_quantity(callback_query: CallbackQuery):
     brand = parts[1]
     model_index = int(parts[2])
     
-    update_cart_quantity(callback_query.from_user.id, brand, model_index, -1)
+    decrease_cart_quantity(callback_query.from_user.id, brand, model_index)
     
     # Создаем объект сообщения для редактирования
     message = types.Message(
@@ -1769,6 +1877,142 @@ async def handle_remove_item(callback_query: CallbackQuery):
     
     # Показываем обновленную корзину
     await show_cart(message)
+
+@dp.callback_query(lambda c: c.data.startswith("increase_product_"))
+async def handle_increase_product_quantity(callback_query: CallbackQuery):
+    """Увеличить количество товара на странице продукта"""
+    await callback_query.answer("✅ Количество увеличено!")
+    
+    parts = callback_query.data.split("_")
+    brand = parts[2]
+    model_index = int(parts[3])
+    
+    logging.info(f"Increase product: brand={brand}, model_index={model_index}, callback_data={callback_query.data}")
+    
+    # Увеличиваем количество товара в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            item["quantity"] += 1
+            break
+    
+    # Получаем обновленное количество
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            current_quantity = item["quantity"]
+            break
+    
+    # Обновляем клавиатуру с новым количеством
+    keyboard_buttons = [
+        [
+            InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+            InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+            InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+        ],
+        [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+        [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
+        [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
+    ]
+    
+    # Добавляем кнопки навигации только если товаров больше одного
+    models = WATCH_MODELS_BY_BRAND[brand]
+    if len(models) > 1:
+        keyboard_buttons.append([
+            InlineKeyboardButton(text="⬅️", callback_data=f"prev_product_{brand}_{model_index}"), 
+            InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{model_index}")
+        ])
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+    
+    try:
+        await callback_query.message.edit_reply_markup(reply_markup=keyboard)
+    except Exception as e:
+        logging.warning(f"Не удалось обновить клавиатуру: {e}")
+
+@dp.callback_query(lambda c: c.data.startswith("decrease_product_"))
+async def handle_decrease_product_quantity(callback_query: CallbackQuery):
+    """Уменьшить количество товара на странице продукта"""
+    await callback_query.answer("✅ Количество уменьшено!")
+    
+    parts = callback_query.data.split("_")
+    brand = parts[2]
+    model_index = int(parts[3])
+    
+    logging.info(f"Decrease product: brand={brand}, model_index={model_index}, callback_data={callback_query.data}")
+    
+    # Уменьшаем количество товара в корзине
+    cart = get_user_cart(callback_query.from_user.id)
+    current_quantity = 0
+    for item in cart["items"]:
+        if item["brand"] == brand and item["model_index"] == model_index:
+            if item["quantity"] > 1:
+                item["quantity"] -= 1
+                current_quantity = item["quantity"]
+            else:
+                # Если количество равно 1, оставляем как есть (минимум 1)
+                current_quantity = item["quantity"]
+            break
+    
+    # Показываем блок управления количеством
+    keyboard_buttons = [
+        [
+            InlineKeyboardButton(text="➖", callback_data=f"decrease_product_{brand}_{model_index}"),
+            InlineKeyboardButton(text=f"📦 {current_quantity}", callback_data="noop"),
+            InlineKeyboardButton(text="➕", callback_data=f"increase_product_{brand}_{model_index}")
+        ],
+        [InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"remove_product_{brand}_{model_index}")],
+        [InlineKeyboardButton(text="🛒 Перейти в корзину", callback_data="back_to_cart")],
+        [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
+    ]
+    
+    # Добавляем кнопки навигации только если товаров больше одного
+    models = WATCH_MODELS_BY_BRAND[brand]
+    if len(models) > 1:
+        keyboard_buttons.append([
+            InlineKeyboardButton(text="⬅️", callback_data=f"prev_product_{brand}_{model_index}"), 
+            InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{model_index}")
+        ])
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+    
+    try:
+        await callback_query.message.edit_reply_markup(reply_markup=keyboard)
+    except Exception as e:
+        logging.warning(f"Не удалось обновить клавиатуру: {e}")
+
+@dp.callback_query(lambda c: c.data.startswith("remove_product_"))
+async def handle_remove_product(callback_query: CallbackQuery):
+    """Удалить товар из корзины на странице продукта"""
+    await callback_query.answer("🗑️ Товар удален из корзины!")
+    
+    parts = callback_query.data.split("_")
+    brand = parts[2]
+    model_index = int(parts[3])
+    
+    # Удаляем товар из корзины
+    remove_from_cart(callback_query.from_user.id, brand, model_index)
+    
+    # Показываем кнопку "Добавить в корзину"
+    keyboard_buttons = [
+        [InlineKeyboardButton(text="🛒 Добавить в корзину", callback_data=f"add_to_cart_{brand}_{model_index}")],
+        [InlineKeyboardButton(text="📖 Подробнее", callback_data=f"product_detail_{brand}_{model_index}")]
+    ]
+    
+    # Добавляем кнопки навигации только если товаров больше одного
+    models = WATCH_MODELS_BY_BRAND[brand]
+    if len(models) > 1:
+        keyboard_buttons.append([
+            InlineKeyboardButton(text="⬅️", callback_data=f"prev_product_{brand}_{model_index}"), 
+            InlineKeyboardButton(text="➡️", callback_data=f"next_product_{brand}_{model_index}")
+        ])
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+    
+    try:
+        await callback_query.message.edit_reply_markup(reply_markup=keyboard)
+    except Exception as e:
+        logging.warning(f"Не удалось обновить клавиатуру: {e}")
 
 @dp.callback_query(lambda c: c.data == "clear_cart")
 async def handle_clear_cart(callback_query: CallbackQuery):
@@ -1814,19 +2058,24 @@ async def handle_checkout_cart(callback_query: CallbackQuery, state: FSMContext)
     
     # Сохраняем информацию о корзине в состоянии
     await state.update_data(cart_items=cart["items"])
-    await state.set_state(OrderStates.waiting_for_name)
     
     # Показываем информацию о заказе
     totals = calculate_cart_total(user_id)
     
     order_text = "💳 <b>Оформление заказа</b>\n\n"
     order_text += f"📦 Товаров в корзине: {len(cart['items'])}\n"
-    order_text += f"💰 К оплате: {totals['total']:,} uzs\n\n"
-    order_text += "Для оформления заказа введите ваше имя:"
+    order_text += f"💰 К оплате: {totals['total']:,} uzs"
     
     await callback_query.message.answer(
         order_text,
         parse_mode="HTML"
+    )
+    
+    # Устанавливаем состояние ожидания имени и запрашиваем имя отдельно
+    await state.set_state(OrderStates.waiting_for_name)
+    
+    await callback_query.message.answer(
+        "👤 Введите ваше имя:"
     )
 
 @dp.callback_query(lambda c: c.data == "back_to_cart")
@@ -1834,10 +2083,20 @@ async def handle_back_to_cart(callback_query: CallbackQuery):
     """Возврат в корзину"""
     await callback_query.answer()
     
-    # Используем callback_query.message напрямую
+    # Создаем правильный объект Message для функции show_cart
+    message = types.Message(
+        message_id=callback_query.message.message_id,
+        chat=callback_query.message.chat,
+        from_user=callback_query.from_user,
+        date=callback_query.message.date
+    )
+    
+    # Сохраняем ID текущего сообщения для возможности редактирования
+    user_last_messages[callback_query.from_user.id] = callback_query.message.message_id
+    
     try:
-        # Пытаемся отредактировать существующее сообщение
-        await show_cart(callback_query.message)
+        # Используем функцию show_cart с правильным объектом Message
+        await show_cart(message)
     except Exception as e:
         logging.warning(f"Не удалось отредактировать сообщение: {e}")
         # Если редактирование не удалось, отправляем новое сообщение
@@ -1857,9 +2116,7 @@ async def process_name(message: types.Message, state: FSMContext):
     await state.set_state(OrderStates.waiting_for_phone)
     
     await message.answer(
-        f"✅ Имя сохранено: {message.text}\n\n"
-        "Теперь введите ваш номер телефона:",
-        parse_mode="HTML"
+        "📞 Введите ваш номер телефона:"
     )
 
 @dp.message(OrderStates.waiting_for_phone)
@@ -1878,9 +2135,7 @@ async def process_phone(message: types.Message, state: FSMContext):
     )
     
     await message.answer(
-        f"✅ Телефон сохранен: {message.text}\n\n"
-        "Теперь отправьте вашу локацию для доставки:",
-        parse_mode="HTML",
+        "📍 Отправьте вашу локацию для доставки:",
         reply_markup=keyboard
     )
 
@@ -1942,6 +2197,7 @@ async def show_order_confirmation(message: types.Message, state: FSMContext, ord
         confirmation_text += f"   💰 Цена: {item['price']}\n"
         confirmation_text += f"   📦 Количество: {item['quantity']}\n"
         confirmation_text += f"   🎨 Цвет: {item['color']}\n"
+        confirmation_text += f"   📋 Тип: {item.get('type', 'Не указано')}\n"
         confirmation_text += f"   ⚙️ Механизм: {model['mechanism']}\n\n"
         
         # Рассчитываем общую стоимость

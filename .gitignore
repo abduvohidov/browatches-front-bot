@@ -1,0 +1,42 @@
+# Игнорировать виртуальное окружение
+venv/
+.venv/
+
+# Игнорировать файлы Python-компиляции
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Игнорировать настройки IDE
+.idea/
+.vscode/
+
+# Игнорировать логи
+*.log
+
+# Игнорировать временные файлы
+*.swp
+*.swo
+
+# Игнорировать файлы окружения
+.env
+.env.*
+
+# Игнорировать дампы и базы данных
+*.sqlite3
+*.db
+
+# Игнорировать кэш pip
+pip-wheel-metadata/
+*.egg-info/
+dist/
+build/
+[Bb]in
+[Ii]nclude
+[Ll]ib
+[Ll]ib64
+[Ll]ocal
+[Ss]cripts
+pyvenv.cfg
+pip-selfcheck.json

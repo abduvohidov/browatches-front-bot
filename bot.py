@@ -7,7 +7,9 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQu
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from config import BOT_TOKEN, ADMIN_CHAT_ID
+from config import BOT_TOKEN, ADMIN_CHAT_ID, TORTOISE_ORM
+from tortoise import Tortoise
+from models import User, Order
 # from google_sheets import GoogleSheetsManager
 
 # Настройка логирования
@@ -527,6 +529,15 @@ async def send_product_card(message: types.Message, brand: str, model_index: int
 @dp.message(Command("start"))
 async def start_command(message: types.Message):
     """Обработчик команды /start"""
+    # Регистрируем пользователя в БД (асинхронно)
+    try:
+        user, created = await User.get_or_create_user(message.from_user)
+        if created:
+            logging.info(f"Создан новый пользователь: {user}")
+        else:
+            logging.info(f"Пользователь найден: {user}")
+    except Exception as e:
+        logging.error(f"Ошибка работы с БД в /start: {e}")
     # Создаем reply keyboard с основными кнопками меню
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
@@ -1267,6 +1278,7 @@ async def send_order_to_admin(user_id: int, order_data: dict):
         cart_items = order_data.get('cart_items', [])
         admin_message += f"📦 <b>Товары в заказе ({len(cart_items)} шт.):</b>\n"
         total_price = 0
+        db_items = []
         
         for i, item in enumerate(cart_items, 1):
             # Получаем полную информацию о товаре
@@ -1290,10 +1302,28 @@ async def send_order_to_admin(user_id: int, order_data: dict):
                 total_price += price * item['quantity']
             except ValueError:
                 continue
-        
+
+            db_items.append({
+                'brand': item['brand'],
+                'name': item['name'],
+                'quantity': item['quantity'],
+                'price': price,
+                'total_price': price * int(item['quantity'])
+            })
         admin_message += f"\n💳 <b>Общая стоимость: {total_price:,} uzs</b>\n"
         admin_message += f"📊 <b>Статус:</b> Ожидает модерации\n\n"
         admin_message += f"⚠️ <b>Требуется действие:</b> Принять или отклонить заказ"
+
+        db_data = {
+            "user": await User.get(telegram_id=user_id),
+            "customer_name": order_data.get('name', 'Не указано'),
+            "customer_phone": order_data.get('phone', 'Не указано'),
+            "lat": order_data.get('location', {}).get('latitude', 'Не указано'),
+            "long": order_data.get('location', {}).get('longitude', 'Не указано'),
+            "items": db_items,
+        }
+
+        await Order.create_order(db_data)
         
         # Создаем клавиатуру для админа
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -2354,11 +2384,20 @@ async def main():
     try:
         # Удаляем webhook если он был установлен
         await bot.delete_webhook(drop_pending_updates=True)
-        
+        # Инициализация ORM
+        await Tortoise.init(config=TORTOISE_ORM)
+        await Tortoise.generate_schemas()
+
         # Запускаем polling
         await dp.start_polling(bot)
     except Exception as e:
         logging.error(f"Ошибка при запуске бота: {e}")
+    finally:
+        # Корректно закрываем подключения к БД
+        try:
+            await Tortoise.close_connections()
+        except Exception as e:
+            logging.error(f"Ошибка при закрытии соединений БД: {e}")
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -8,6 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from config import BOT_TOKEN, ADMIN_CHAT_ID
+from utils import write_to_google_sheet
 # from google_sheets import GoogleSheetsManager
 
 # Настройка логирования
@@ -1248,11 +1249,12 @@ async def admin_command(message: types.Message):
     else:
         await message.answer("У вас нет прав доступа")
 
-async def send_order_to_admin(user_id: int, order_data: dict):
+async def send_order_to_admin(user_id: int, order_data: dict, callback_query):
     """Отправка заказа администратору"""
     try:
         # Логируем отправку заказа администратору
         logging.info(f"Отправка заказа администратору от пользователя {user_id}")
+        
         
         # Формируем детальное сообщение для админа
         admin_message = f"🛒 <b>НОВЫЙ ЗАКАЗ ОТ КЛИЕНТА</b>\n\n"
@@ -1267,6 +1269,27 @@ async def send_order_to_admin(user_id: int, order_data: dict):
         cart_items = order_data.get('cart_items', [])
         admin_message += f"📦 <b>Товары в заказе ({len(cart_items)} шт.):</b>\n"
         total_price = 0
+        
+        rows = []
+        locat = order_data.get('location', None),
+        locat_text = f"{locat[0]['latitude']}, {locat[0]['longitude']}" if locat else 'Не указано'
+        rows.append([
+            order_data.get('order_date', 'Не указано'),
+            order_data.get('name', 'Не указано'),
+            order_data.get('phone', 'Не указано'),
+            locat_text,
+            callback_query.from_user.username or 'Не указано',
+            "\n".join([
+                f"{index+1}. {item['brand']} {item['name']} ({item['quantity']} шт.) {item['price']}" for index, item in enumerate(cart_items)
+            ])
+        ])
+        
+        try:
+            write_to_google_sheet(rows)
+        except Exception as e:
+            error_info = e.response.json()
+            print("!!!!!!!!!!!!  Error: ", error_info)
+            print("!!!!!!!!!!!!")
         
         for i, item in enumerate(cart_items, 1):
             # Получаем полную информацию о товаре
@@ -1309,7 +1332,9 @@ async def send_order_to_admin(user_id: int, order_data: dict):
             first_item = cart_items[0]
             brand = first_item['brand']
             model_index = first_item['model_index']
-            model = WATCH_MODELS_BY_BRAND[brand][model_index] 
+            model = WATCH_MODELS_BY_BRAND[brand][model_index]
+            
+            
             
             try:
                 await bot.send_photo(
@@ -2269,7 +2294,7 @@ async def handle_confirm_order(callback_query: CallbackQuery, state: FSMContext)
             logging.warning(f"Не удалось скрыть кнопки: {e}")
         
         # Отправляем заказ администратору
-        await send_order_to_admin(user_id, order_data)
+        await send_order_to_admin(user_id, order_data, callback_query)
         
         # Очищаем корзину
         clear_cart(user_id)

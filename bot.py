@@ -319,6 +319,54 @@ async def send_or_edit_message(message: types.Message, text: str = None, photo: 
         except Exception as e2:
             logging.error(f"Критическая ошибка отправки сообщения: {e2}")
 
+async def send_media_group_with_text(message: types.Message, text: str, photo_paths: list, 
+                                   reply_markup: InlineKeyboardMarkup = None, parse_mode: str = "HTML"):
+    """Отправить медиа-группу с фотографиями и текстом"""
+    user_id = message.from_user.id
+    
+    try:
+        # Создаем медиа-группу
+        media_group = []
+        for i, photo_path in enumerate(photo_paths):
+            # Первое фото получает подпись с текстом
+            caption = text if i == 0 else None
+            media_group.append(types.InputMediaPhoto(
+                media=types.FSInputFile(photo_path),
+                caption=caption,
+                parse_mode=parse_mode
+            ))
+        
+        # Отправляем медиа-группу
+        sent_messages = await bot.send_media_group(
+            chat_id=message.chat.id,
+            media=media_group
+        )
+        
+        # Отправляем клавиатуру отдельным сообщением
+        if reply_markup:
+            keyboard_message = await bot.send_message(
+                chat_id=message.chat.id,
+                text="Выберите действие:",
+                reply_markup=reply_markup
+            )
+            user_last_messages[user_id] = keyboard_message.message_id
+        else:
+            user_last_messages[user_id] = sent_messages[0].message_id
+            
+    except Exception as e:
+        logging.error(f"Не удалось отправить медиа-группу для пользователя {user_id}: {e}")
+        # В случае ошибки отправляем только текст
+        try:
+            new_message = await bot.send_message(
+                chat_id=message.chat.id,
+                text=text or "Произошла ошибка при загрузке фотографий",
+                parse_mode=parse_mode,
+                reply_markup=reply_markup
+            )
+            user_last_messages[user_id] = new_message.message_id
+        except Exception as e2:
+            logging.error(f"Критическая ошибка отправки сообщения: {e2}")
+
 # Функция поиска товаров
 def search_products(query: str) -> list:
     """Поиск товаров по запросу"""
@@ -531,17 +579,20 @@ async def start_command(message: types.Message):
     # Создаем reply keyboard с основными кнопками меню
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="⌚ Каталог"), KeyboardButton(text="🛒 Корзина")]
+            [KeyboardButton(text="⌚ Каталог"), KeyboardButton(text="🛒 Корзина")],
         ],
         resize_keyboard=True,
         persistent=True
     )
     
-    # Создаем inline кнопки для подписки
+    # Создаем inline кнопки для подписки и вебсайта
     inline_keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="📢 Подписаться на канал", url="https://t.me/createstyleclub"),
+            InlineKeyboardButton(text="📢 Подписаться на Telegram канал", url="https://t.me/createstyleclub"),
             InlineKeyboardButton(text="📸 Instagram", url="https://www.instagram.com/createstyle.club?igsh=czI5a3J6em16NWFt")
+        ],
+        [
+            InlineKeyboardButton(text="🌐 Вебсайт", url="http://createstyleclub.uz/")
         ]
     ])
     
@@ -551,9 +602,11 @@ async def start_command(message: types.Message):
 Здесь вы можете:
 ⌚ Посмотреть каталог часов
 🛒 Оформить заказ прямо в боте
+🌐 Посетить наш вебсайт
 📞 Связаться с продавцом для вопросов
 
 📢 Подписывайтесь на наши соцсети для новостей и акций!
+🌐 Также заходите на наш сайт: createstyleclub.uz
     """
     
     # Отправляем фото логотипа CSC
@@ -609,6 +662,7 @@ async def cart_menu(message: types.Message):
     """Обработчик кнопки Корзина"""
     await show_cart(message)
 
+
 # Обработчики выбора брендов
 @dp.message(lambda message: message.text in ["Rolex"])
 async def handle_brand_selection(message: types.Message):
@@ -649,13 +703,19 @@ async def handle_brand_selection(message: types.Message):
 📄 <b>Товар 1 из {len(models)}</b>
         """
         
-        # Отправляем или редактируем сообщение с фото
-        await send_or_edit_message(
+        # Отправляем медиа-группу с 3 фотографиями Rolex
+        photo_paths = [
+            "images/rolexSifinni1.jpg",
+            "images/rolexSifinni2.jpg", 
+            "images/rolexSifinni3jpg.jpg"
+        ]
+        
+        await send_media_group_with_text(
             message,
             text=card_text,
-            photo=model["photo"],
-        reply_markup=keyboard
-    )
+            photo_paths=photo_paths,
+            reply_markup=keyboard
+        )
 
 # Обработчик кнопки "Назад на главную"
 @dp.message(lambda message: message.text == "🔙 Назад на главную")
